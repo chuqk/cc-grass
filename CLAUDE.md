@@ -36,7 +36,7 @@ Codex CLI (`~/.codex/sessions`、`--no-codex` で除外可) は `token_count` �
 | `src/pricing.ts` | モデル別 API 単価テーブル (価格期間付き・日付で検索・ID 正規化) |
 | `src/levels.ts` | 値 → 草レベル (0-4) の閾値計算 |
 | `src/svg.ts` | bucket → SVG 文字列 |
-| `src/html.ts` | SVG + 棒グラフ付き HTML ページ。配色は系列別グラデ `RAMP` を版の新しい順に等分して割当 (新しいほど濃い・モデル名に色を固定しない)。凡例は系列ごとに1行 |
+| `src/html.ts` | SVG + 棒グラフ付き HTML ページ。配色は系列別グラデ `RAMP` を版の新しい順に等分して割当 (新しいほど濃い・モデル名に色を固定しない)。凡例は系列ごとに1行で、並びは棒の積み順と同じ (GPT は Astra / Sol / それ以外の3行。全体の 0.1% 未満は「+N」に畳む) |
 | `src/cli.ts` | CLI エントリポイント |
 | `src/index.ts` | ライブラリとしての公開 API (re-export のみ。`package.json` の `main`/`exports` の入口) |
 

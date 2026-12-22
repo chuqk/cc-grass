@@ -39,6 +39,7 @@ export function renderHtml(svgContent: string, opts: HtmlOptions = {}): string {
   const theme = opts.theme ?? "dark";
   const bg = theme === "dark" ? "#0d1117" : "#ffffff";
   const fg = theme === "dark" ? "#c9d1d9" : "#1f2328";
+  const muted = theme === "dark" ? "#7d8590" : "#57606a";
   const border = theme === "dark" ? "#30363d" : "#d0d7de";
   const chartData = opts.chartData;
 
@@ -105,31 +106,49 @@ ${chartJs()}
   .cc-scroll svg rect[data-week] { cursor: default; }
   .cc-scroll svg rect[data-week]:hover { opacity: 0.85; }
   .cc-legend {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 10px 16px;
+    display: grid;
+    row-gap: 3px;
+    padding: 12px 0;
     border-top: 1px solid ${theme === "dark" ? "#21262d" : "#d0d7de"};
-    font-size: 11px;
-    color: ${theme === "dark" ? "#7d8590" : "#57606a"};
+    font-size: 12px;
+    line-height: 17px;
+    color: ${fg};
   }
+  /* 46px + 6px = the charts' left gutter: row names line up with Mon/Wed/Fri */
   .cc-legend-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px 14px;
+    display: grid;
+    grid-template-columns: 46px 1fr;
+    column-gap: 6px;
   }
-  .cc-legend span {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+  .cc-legend-row > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
   }
+  .cc-legend b, .cc-legend em { color: ${muted}; }
+  .cc-legend b { font-weight: 400; text-align: right; }
+  .cc-legend em { font-style: normal; margin-left: 4px; }
+  .cc-legend span { white-space: nowrap; }
   .cc-legend i {
     width: 10px; height: 10px;
     border-radius: 2px;
-    flex-shrink: 0;
+    margin-right: 4px;
     display: inline-block;
-    font-style: normal;
+  }
+  .cc-legend button {
+    all: unset;
+    color: ${muted};
+    cursor: pointer;
+    justify-self: start;
+  }
+  .cc-legend button:hover { color: ${fg}; }
+  .cc-legend button:focus-visible { outline: 2px solid #2f81f7; border-radius: 2px; }
+  .cc-legend .cc-wide { grid-column: span 2; }
+  .cc-legend .cc-folded { display: none; }
+  .cc-legend .cc-open { display: flex; flex-wrap: wrap; gap: 0 14px; }
+  .cc-legend .cc-open .cc-folded { display: inline; }
+  @media (max-width: 800px) {
+    .cc-legend { row-gap: 6px; padding-right: 12px; }
+    .cc-legend-row > div { display: flex; flex-wrap: wrap; gap: 0 12px; }
   }
 </style>
 </head>
@@ -180,9 +199,10 @@ var CELL=10,GAP=3,STRIDE=13;
 var BPAD=16,OPAD=8,LPAD=28;
 var gridLeft=OPAD+BPAD+LPAD;
 // One hue per family, dark -> light in even lightness steps. A model's shade is
-// its place in the family's version order, so newer is always darker. Never pin
-// a shade to a model name: new releases then get whatever shade is left over and
-// land out of order.
+// its place in its legend row, so newer is always darker. The three GPT rows
+// share one hue: Astra takes the dark end, Sol the middle, the rest the light
+// end. Never pin a shade to a model name: new releases then get whatever shade
+// is left over and land out of order.
 var RAMP={
   'Fable':['#be185d','#dd2d7a','#eb599d','#f67fbd','#f9a8d4'],
   'Opus':['#9a3412','#c8470d','#ed6814','#ff9843','#ffcb8b'],
@@ -203,8 +223,8 @@ function shade(ramp,t){
     return('0'+Math.round(a+(b-a)*(p-i)).toString(16)).slice(-2);
   }).join('');
 }
-// list is newest first within each family. Families with few versions stay in
-// the vivid middle of the ramp.
+// list is in legend order (see byRow). Families with few versions stay in the
+// vivid middle of the ramp.
 function assignColors(list){
   var fams={};
   list.forEach(function(n){var f=mfam(n);if(RAMP[f])(fams[f]=fams[f]||[]).push(n);});
@@ -261,17 +281,38 @@ var totals={};
 weeks.forEach(function(w){
   Object.keys(w.models).forEach(function(m){totals[m]=(totals[m]||0)+w.models[m];});
 });
-var FAM_ORD={'Fable':0,'Opus':1,'Sonnet':2,'Haiku':3,'GPT':4};
+// Legend rows, top to bottom; bars stack in the same order. GPT is split by
+// line, and what is left of it shares one row with Codex's review model.
+var ROWS=['Fable','Opus','Sonnet','Haiku','Astra','Sol','GPT','Other'];
 function mfam(n){return n.split(' ')[0]||'?';}
 function mver(n){return parseFloat(n.split(' ')[1])||0;}
-var models=Object.keys(totals).sort(function(a,b){
-  var fa=FAM_ORD[mfam(a)],fb=FAM_ORD[mfam(b)];
-  if(fa===undefined)fa=99;if(fb===undefined)fb=99;
-  if(fa!==fb)return fa-fb;
-  var dv=mver(b)-mver(a);
-  if(dv)return dv;
-  return a<b?-1:a>b?1:0;
-});
+function rowOf(n){
+  var line=n.match(/^GPT \\S+ (astra|sol)\\b/);
+  if(line)return line[1]==='sol'?'Sol':'Astra';
+  if(n==='codex-auto-review')return'GPT';
+  return ROWS.indexOf(mfam(n))<0?'Other':mfam(n);
+}
+function labelOf(n){
+  var r=rowOf(n);
+  if(r==='Astra'||r==='Sol')return n.slice(4).replace(/ (astra|sol)-?/,' ').trim();
+  return mfam(n)===r?n.slice(r.length+1):n;
+}
+function byRow(a,b){
+  return ROWS.indexOf(rowOf(a))-ROWS.indexOf(rowOf(b))||mver(b)-mver(a)||(a<b?-1:a>b?1:0);
+}
+// Models under 0.1% of all tokens barely show in the bars, so a row folds them
+// behind "+N" (unless there is only one to hide).
+function legendRows(list,totals){
+  var sum=0,rows=[];
+  list.forEach(function(n){sum+=totals[n];});
+  ROWS.forEach(function(r){
+    var ms=list.filter(function(n){return rowOf(n)===r;});
+    var small=ms.filter(function(n){return totals[n]<sum*0.001;});
+    if(ms.length)rows.push({name:r,models:ms,folded:small.length>1?small:[]});
+  });
+  return rows;
+}
+var models=Object.keys(totals).sort(byRow);
 assignColors(models);
 var gs=document.querySelector('#cc-grass-scroll svg');
 var svgW=gs?+gs.getAttribute('width'):762;
@@ -360,17 +401,33 @@ scroll.appendChild(svg);
 frame.appendChild(scroll);
 var leg=document.createElement('div');
 leg.className='cc-legend';
-var rows={};
-models.forEach(function(m){
-  var f=mfam(m);
-  var row=rows[f];
-  if(!row){row=rows[f]=document.createElement('div');row.className='cc-legend-row';leg.appendChild(row);}
-  var span=document.createElement('span');
-  var dot=document.createElement('i');
-  dot.style.background=gc(m);
-  span.appendChild(dot);
-  span.appendChild(document.createTextNode(m+' ('+fmt(totals[m])+')'));
-  row.appendChild(span);
+function add(parent,tag,text,cls){
+  var e=document.createElement(tag);
+  if(text)e.textContent=text;
+  if(cls)e.className=cls;
+  return parent.appendChild(e);
+}
+legendRows(models,totals).forEach(function(r){
+  var row=add(leg,'div','','cc-legend-row');
+  add(row,'b',r.name);
+  var list=add(row,'div');
+  r.models.forEach(function(m){
+    var label=labelOf(m),n=totals[m];
+    var item=add(list,'span','',r.folded.indexOf(m)>=0?'cc-folded':label.length>6?'cc-wide':'');
+    add(item,'i').style.background=gc(m);
+    item.appendChild(document.createTextNode(label));
+    add(item,'em',n>=1e8&&n<9.995e8?Math.round(n/1e6)+'m':fmt(n));
+  });
+  if(!r.folded.length)return;
+  var more=add(list,'button','+'+r.folded.length);
+  more.type='button';
+  more.title=r.folded.map(function(m){return m+' ('+fmt(totals[m])+')';}).join('\\n');
+  more.setAttribute('aria-expanded','false');
+  more.onclick=function(){
+    var open=list.classList.toggle('cc-open');
+    more.textContent=open?'less':'+'+r.folded.length;
+    more.setAttribute('aria-expanded',String(open));
+  };
 });
 frame.appendChild(leg);
 section.appendChild(frame);
