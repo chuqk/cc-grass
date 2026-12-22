@@ -1,0 +1,55 @@
+name: publish
+
+# v* タグを push すると、試験と荷造りをして npm に「公開待ち」として送る。
+# 実際に公開されるのは、本人が npm の画面でパスキーを使って承認した時 (staged publishing)。
+# 鍵は置かない。npm 側の「このリポのこのファイルだけ受け付ける」登録で入る (trusted publishing)。
+# 手動実行は試験と荷造りだけで、npm には何も送らない。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - name: Tag must match package.json
+        if: github.ref_type == 'tag'
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm run build
+      - run: npm pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: "*.tgz"
+          if-no-files-found: error
+          retention-days: 7
+
+  # 開発用の外部部品を動かす pack と分け、npm に送る権限はこの仕事だけが持つ
+  stage:
+    if: github.event_name == 'push'
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: npm stage publish ./*.tgz --access=public
