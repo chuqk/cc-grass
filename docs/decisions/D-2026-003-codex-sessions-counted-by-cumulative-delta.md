@@ -48,7 +48,7 @@ Codex の rollout は Claude Code の jsonl と形式が全く違う: 使用量�
 ## Consequences
 
 - テストで `claudeDir` をフィクスチャに向けても、`includeCodex: false` (CLI は `--no-codex`) を付けないと本物の `~/.codex` を読む
-- 凡例の GPT 系列は sol / luna / astra などコードネーム付きの変種がそのまま並ぶ (統合しない)
+- 凡例の GPT 系列は sol / luna / astra などコードネーム付きの変種は統合しない (凡例では Astra / Sol / それ以外の 3 行に分ける = D-2026-006)
 - Codex 側の `/status` や rate limit 表示とは一致しない (それらは窓ベースの割合)
 
 ## Revisit when
