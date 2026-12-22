@@ -1,7 +1,6 @@
 name: publish
 
-# v* タグを push すると、試験と荷造りをして npm に「公開待ち」として送る。
-# 実際に公開されるのは、本人が npm の画面でパスキーを使って承認した時 (staged publishing)。
+# v* タグを push すると、試験と荷造りをして npm に公開する。
 # 鍵は置かない。npm 側の「このリポのこのファイルだけ受け付ける」登録で入る (trusted publishing)。
 # 手動実行は試験と荷造りだけで、npm には何も送らない。
 on:
@@ -37,8 +36,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # 開発用の外部部品を動かす pack と分け、npm に送る権限はこの仕事だけが持つ
-  stage:
+  # 開発用の外部部品を動かす pack と分け、npm に公開する権限はこの仕事だけが持つ
+  publish:
     if: github.event_name == 'push'
     needs: pack
     runs-on: ubuntu-latest
@@ -52,4 +51,4 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: package
-      - run: npm stage publish ./*.tgz --access=public
+      - run: npm publish ./*.tgz --access=public
