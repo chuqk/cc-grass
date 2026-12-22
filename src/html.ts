@@ -179,36 +179,39 @@ var C={
 var CELL=10,GAP=3,STRIDE=13;
 var BPAD=16,OPAD=8,LPAD=28;
 var gridLeft=OPAD+BPAD+LPAD;
-// Fixed colors for known models. Within a family, newer = darker/more saturated.
-var PAL={
-  'Fable 5':'#f9a8d4','Fable 5.1':'#f472b6',
-  'Opus 4.5':'#ffcb8b','Opus 4.6':'#ff9c47','Opus 4.7':'#f97316','Opus 4.8':'#c2410c','Opus 5':'#9a3412',
-  'Sonnet 4.5':'#93c5fd','Sonnet 4.6':'#3b82f6','Sonnet 5':'#2563eb',
-  'Haiku 4.5':'#86efac','Haiku 4.6':'#22c55e',
-  'Synthetic':'#4b5563'
-};
-// Per-family shade ramps (dark -> light). Models not in PAL take the first
-// unused shade of their family in newest-first order, so a new release keeps
-// the family hue instead of falling back to gray.
+// One hue per family, dark -> light in even lightness steps. A model's shade is
+// its place in the family's version order, so newer is always darker. Never pin
+// a shade to a model name: new releases then get whatever shade is left over and
+// land out of order.
 var RAMP={
-  'Fable':['#be185d','#db2777','#f472b6','#f9a8d4','#fbcfe8'],
-  'Opus':['#7c2d12','#9a3412','#c2410c','#f97316','#ff9c47','#ffcb8b','#ffe4c4'],
-  'Sonnet':['#1e40af','#2563eb','#3b82f6','#93c5fd','#bfdbfe'],
-  'Haiku':['#15803d','#22c55e','#86efac','#bbf7d0'],
-  'GPT':['#4c1d95','#6d28d9','#7c3aed','#8b5cf6','#a78bfa','#c4b5fd','#ddd6fe','#ede9fe']
+  'Fable':['#be185d','#dd2d7a','#eb599d','#f67fbd','#f9a8d4'],
+  'Opus':['#9a3412','#c8470d','#ed6814','#ff9843','#ffcb8b'],
+  'Sonnet':['#1d4ed8','#2b6cee','#478cf7','#6da9fb','#93c5fd'],
+  'Haiku':['#15803d','#1b9e4b','#20bc5a','#55d780','#86efac'],
+  'GPT':['#5b21b6','#7c3aed','#9772f8','#b5a0fc','#d6ccfe']
 };
+// Past this many versions, the oldest ones share the lightest shade.
+var SHADES=8;
+var PAL={'Synthetic':'#4b5563'};
 var EX=['#6b7280','#9ca3af','#fbbf24','#e5e7eb'];
 var ei=0;
 function gc(n){return PAL[n]||(PAL[n]=EX[ei++%EX.length]);}
+function shade(ramp,t){
+  var p=t*(ramp.length-1),i=Math.min(Math.floor(p),ramp.length-2);
+  return'#'+[1,3,5].map(function(o){
+    var a=parseInt(ramp[i].slice(o,o+2),16),b=parseInt(ramp[i+1].slice(o,o+2),16);
+    return('0'+Math.round(a+(b-a)*(p-i)).toString(16)).slice(-2);
+  }).join('');
+}
+// list is newest first within each family. Families with few versions stay in
+// the vivid middle of the ramp.
 function assignColors(list){
-  var used={};
-  Object.keys(PAL).forEach(function(k){used[PAL[k]]=1;});
-  list.forEach(function(n){
-    if(PAL[n])return;
-    var ramp=RAMP[mfam(n)];
-    if(!ramp)return;
-    for(var i=0;i<ramp.length;i++){if(!used[ramp[i]]){PAL[n]=ramp[i];used[ramp[i]]=1;return;}}
-    PAL[n]=ramp[ramp.length-1];
+  var fams={};
+  list.forEach(function(n){var f=mfam(n);if(RAMP[f])(fams[f]=fams[f]||[]).push(n);});
+  Object.keys(fams).forEach(function(f){
+    var k=Math.min(fams[f].length,SHADES)-1;
+    var step=k?Math.min(0.4,1/k):0,start=(1-k*step)/2;
+    fams[f].forEach(function(n,i){PAL[n]=shade(RAMP[f],Math.min(1,start+i*step));});
   });
 }
 function norm(r){
