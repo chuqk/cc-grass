@@ -39,6 +39,10 @@ test("releases since September have their own verified rates, including cache re
   assert.equal(getPricing("claude-haiku-5-5")!.input, 0.1); // prompts up to 100K
   assert.equal(getPricing("gpt-6-sol")!.cacheRead, 0.2);
   assert.equal(getPricing("gpt-6-luna")!.cacheWrite, 0.125);
+  assert.equal(getPricing("claude-fable-5-2")!.cacheRead, 0.2);
+  assert.equal(getPricing("claude-mythos-5-2")!.output, 40);
+  assert.equal(getPricing("claude-opus-5-6")!.cacheWrite1h, 8);
+  assert.equal(getPricing("claude-sonnet-5-6")!.cacheRead, 0.1);
 });
 
 test("offline catalogs resolve new model snapshots and reject invalid price periods", () => {

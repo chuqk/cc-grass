@@ -51,6 +51,10 @@ release notes or an archived official page, then append a price period to
 replace an existing price in place. The sync helper does not apply these changes
 automatically or send notifications.
 
+npm users only get the bundled table. Before each npm release, copy the models
+that exist only in the local catalog into `src/pricing.ts`, using the launch
+date from the official release notes as `from`.
+
 The tests use synthetic future model IDs to verify automatic registration,
 Standard/Batch separation, cache-rate handling, failed-request retention,
 retry timing, offline catalog validation, and unchanged historical prices.

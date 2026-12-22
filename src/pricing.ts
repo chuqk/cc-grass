@@ -69,7 +69,8 @@ export function readPricingFile(file: string): PricingCatalog {
   return catalog;
 }
 
-// Anthropic multipliers: 5m write 1.25x, 1h write 2x, read 0.1x (Fable 5.1 / Mythos 5.1: 0.025x).
+// Anthropic multipliers: 5m write 1.25x, 1h write 2x, read 0.1x. Newer models read cheaper
+// (Fable / Mythos 5.1 and 5.2: 0.025x; Opus / Sonnet 5.5 and 5.6: 0.05x) → explicit.
 const A = (input: number, output: number, cacheRead = input / 10): ModelPricing => ({
   input,
   output,
@@ -97,6 +98,12 @@ const HAIKU_45 = A(1, 5);
 
 const PRICING: Record<string, PricePeriod[]> = {
   // ---- Anthropic ---------------------------------------------------------
+  // https://platform.claude.com/docs/en/release-notes/overview (2026-11-09 and 2026-12-21)
+  // https://platform.claude.com/docs/en/about-claude/pricing (verified 2026-12-22)
+  "claude-fable-5-2":  [{ from: "2026-11-09", ...A(8, 40, 0.2) }],
+  "claude-mythos-5-2": [{ from: "2026-11-09", ...A(8, 40, 0.2) }],
+  "claude-opus-5-6":   [{ from: "2026-12-21", ...A(4, 20, 0.2) }],
+  "claude-sonnet-5-6": [{ from: "2026-12-21", ...A(2, 10, 0.1) }],
   "claude-fable-5-1":  [{ from: "2026-09-01", ...FABLE_51 }],
   "claude-mythos-5-1": [{ from: "2026-09-01", ...FABLE_51 }],
   "claude-fable-5":    [{ from: "2026-06-09", ...FABLE }],
