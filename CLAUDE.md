@@ -53,7 +53,8 @@ Codex CLI (`~/.codex/sessions`、`--no-codex` で除外可) は `token_count` �
 
 - `scripts/update-pages.sh` が gh-pages を更新 (bashboard cron 10分毎)。母艦の目録の写し (`~/dev/daimon/senmu-runs/session-retention/catalog.jsonl`) を `--archive-catalog` で渡す
 - Pages デプロイは gh-pages ブランチ上の `.github/workflows/pages.yml` が実行 (build_type=workflow、計3試行、失敗通知は2 run 連続全滅時のみ)
-- npm publish: `npm version patch && npm publish --access=public && git push --follow-tags`
+- npm 公開: `npm version patch && git push --follow-tags`。`v*` タグの push を受けた `.github/workflows/publish.yml` が試験して公開する (鍵なし・D-2026-007)。
+  **`v*` タグの push = 取り消せない公開**なので、本人の ok の後にだけ行う
 
 ## やらないこと
 
