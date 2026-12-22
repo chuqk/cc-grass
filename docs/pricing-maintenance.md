@@ -27,6 +27,11 @@ Failed requests retry after one hour. Each request has a 15-second timeout.
 No session content, paths, or usage data are sent to either vendor.
 Parsing is deterministic, with explicit column validation: only Standard,
 short-context prices are accepted. Batch/Flex/Fast rates are never substituted.
+Columns are matched by name. An unknown column, or a model listed twice, stops
+that vendor's update instead of being guessed at; `errors` then says which one.
+Where a price depends on prompt length (Haiku 5.5 above 100K tokens) the
+short-prompt row is used. OpenAI cache writes use the default 30-minute rate,
+because Codex logs do not record the opt-in 12-hour lifetime.
 
 New models found in local logs are registered automatically, including explicit
 cache prices. The first row's `from` is the **observation date**, not an inferred
@@ -38,8 +43,9 @@ are validated and atomically renamed. A malformed catalog is never overwritten.
 The local JSON also records `checkedAt`, `attemptedAt`, `errors`, `unresolved`,
 and `priceChanges`. Models absent from the official tables (for example an
 internal `codex-auto-review` ID) keep `price n/a`; a family price is not guessed.
-An existing model's changed rate is recorded under `priceChanges`, since a
-current table does not establish its effective date. Verify that date in official
+An existing model's changed rate is recorded under `priceChanges` with the day it
+was first seen (`observedOn`), since a current table does not establish its
+effective date. Verify that date in official
 release notes or an archived official page, then append a price period to
 `src/pricing.ts` (or the explicit catalog), closing the preceding period. Never
 replace an existing price in place. The sync helper does not apply these changes

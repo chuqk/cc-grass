@@ -14,7 +14,8 @@
 // the row in force that day, so a vendor price change never rewrites history.
 //
 // Not modelled (would need per-request data the daily buckets don't keep):
-//   - long-context premiums (Claude 4.6-era >200K beta, GPT >272K: 2x in / 1.5x out)
+//   - long-context premiums (Claude 4.6-era >200K beta, Haiku 5.5 >100K: 5x,
+//     GPT >272K: 2x in / 1.5x out)
 //   - Anthropic fast mode (`speed: "fast"`), Batch / Flex / Priority tiers
 
 import { readFileSync } from "node:fs";
@@ -24,7 +25,8 @@ export interface ModelPricing {
   output: number;
   /** cache write, 5-minute TTL (Anthropic 1.25x input; OpenAI GPT-5.6+ 1.25x, older 0) */
   cacheWrite: number;
-  /** cache write, 1-hour TTL (Anthropic 2x input; OpenAI has no TTL tiers → same as cacheWrite) */
+  /** cache write, 1-hour TTL (Anthropic 2x input; OpenAI's opt-in 12-hour tier isn't
+   *  visible in Codex logs → same as cacheWrite, the 30-minute default) */
   cacheWrite1h: number;
   cacheRead: number;
 }
@@ -111,14 +113,20 @@ const PRICING: Record<string, PricePeriod[]> = {
   "claude-opus-4-0":   [{ from: "2025-05-22", to: "2026-06-15", ...OPUS_LEGACY }],
   "claude-opus-4":     [{ from: "2025-05-22", to: "2026-06-15", ...OPUS_LEGACY }],
   "claude-sonnet-5":   [{ from: "2026-06-30", ...SONNET_5 }],
-  // https://platform.claude.com/docs/en/release-notes/overview (2026-09-28)
-  "claude-sonnet-5-5": [{ from: "2026-09-28", ...SONNET_5 }],
+  // https://platform.claude.com/docs/en/release-notes/overview (2026-09-28; cache
+  // reads cut from $0.20 to $0.10 on 2026-10-07)
+  "claude-sonnet-5-5": [
+    { from: "2026-09-28", to: "2026-10-06", ...SONNET_5 },
+    { from: "2026-10-07", ...A(2, 10, 0.1) },
+  ],
   "claude-sonnet-4-6": [{ from: "2026-02-17", ...SONNET }],
   "claude-sonnet-4-5": [{ from: "2025-09-29", ...SONNET }],
   "claude-sonnet-4-0": [{ from: "2025-05-22", to: "2026-06-15", ...SONNET }],
   "claude-sonnet-4":   [{ from: "2025-05-22", to: "2026-06-15", ...SONNET }],
   "claude-3-7-sonnet": [{ from: "2025-02-24", to: "2026-02-19", ...SONNET }],
   "claude-3-5-sonnet": [{ from: "2024-06-21", to: "2025-10-28", ...SONNET }],
+  // Prompts up to 100K tokens; longer ones cost 5x (release notes 2026-10-07).
+  "claude-haiku-5-5":  [{ from: "2026-10-07", ...A(0.1, 0.5) }],
   "claude-haiku-4-5":  [{ from: "2025-10-15", ...HAIKU_45 }],
   // Haiku 3.5 launched at $1 / $5 and was cut to $0.80 / $4 on 2024-12-03
   // (anthropic.com/news/3-5-models-and-computer-use, "Update (12/03/2024)").
@@ -136,15 +144,24 @@ const PRICING: Record<string, PricePeriod[]> = {
   "gpt-6-sol":   [{ from: "2026-09-22", ...G(2, 10, 0.2, 2.5) }],
   "gpt-6-luna":  [{ from: "2026-09-22", ...G(0.1, 0.5, 0.01, 0.125) }],
   "gpt-6.1-sol": [{ from: "2026-09-29", ...G(2, 10, 0.1, 2.5) }],
+  // Changelog 2026-11-17 and 2026-12-11; same prices in every archived pricing page
+  // from 2026-11-22 to 2026-12-22.
+  "gpt-6.2-astra": [{ from: "2026-11-17", ...G(8, 40, 0.4, 10) }],
+  "gpt-6.2-sol":   [{ from: "2026-11-17", ...G(2, 10, 0.1, 2.5) }],
+  "gpt-6.3-astra": [{ from: "2026-12-11", ...G(8, 40, 0.4, 10) }],
   // GPT-5.6 Sol: launch price, then a 20% cut on 2026-08-21
   // (community.openai.com/t/20-price-reduction-for-gpt-5-6-sol-api-codex-credits-and-chatgpt-work/1391726).
+  // The cut was promotional: the archived pricing page still shows it on 2026-11-30 and
+  // shows the launch price again on 2026-12-01.
   "gpt-5.6-sol": [
     { from: "2026-07-09", to: "2026-08-20", ...G(5, 30, 0.5, 6.25) },
-    { from: "2026-08-21", ...G(4, 20, 0.4, 5) },
+    { from: "2026-08-21", to: "2026-11-30", ...G(4, 20, 0.4, 5) },
+    { from: "2026-12-01", ...G(5, 30, 0.5, 6.25) },
   ],
   "gpt-5.6": [
     { from: "2026-07-09", to: "2026-08-20", ...G(5, 30, 0.5, 6.25) },
-    { from: "2026-08-21", ...G(4, 20, 0.4, 5) },
+    { from: "2026-08-21", to: "2026-11-30", ...G(4, 20, 0.4, 5) },
+    { from: "2026-12-01", ...G(5, 30, 0.5, 6.25) },
   ],
   // GPT-5.6 Luna: $1 / $6 at launch, $0.20 / $1.20 from 2026-07-30
   // (openai.com/index/advancing-the-price-performance-frontier-with-gpt-5-6).

@@ -28,11 +28,15 @@ test("bundled September 9 model snapshot has current prices", () => {
   }
 });
 
-test("September releases have their own verified rates, including cache reads", () => {
+test("releases since September have their own verified rates, including cache reads", () => {
   assert.equal(getPricing("claude-opus-5-5-20260922")!.cacheRead, 0.2);
   assert.equal(getPricing("claude-opus-5-5")!.input, 4);
   assert.equal(getPricing("claude-sonnet-5-5")!.output, 10);
   assert.equal(getPricing("gpt-6.1-sol-ultra")!.cacheRead, 0.1);
+  assert.equal(getPricing("gpt-6.2-astra")!.output, 40);
+  assert.equal(getPricing("gpt-6.2-sol")!.cacheWrite, 2.5);
+  assert.equal(getPricing("gpt-6.3-astra-high")!.input, 8);
+  assert.equal(getPricing("claude-haiku-5-5")!.input, 0.1); // prompts up to 100K
   assert.equal(getPricing("gpt-6-sol")!.cacheRead, 0.2);
   assert.equal(getPricing("gpt-6-luna")!.cacheWrite, 0.125);
 });
@@ -58,7 +62,10 @@ test("offline catalogs resolve new model snapshots and reject invalid price peri
 test("period lookup: GPT-5.6 Sol price cut on 2026-08-21", () => {
   assert.equal(getPricing("gpt-5.6-sol", "2026-08-20")!.input, 5);
   assert.equal(getPricing("gpt-5.6-sol", "2026-08-21")!.input, 4);
-  assert.equal(getPricing("gpt-5.6-sol")!.input, 4); // no date → current
+  assert.equal(getPricing("gpt-5.6-sol", "2026-11-30")!.input, 4);
+  assert.equal(getPricing("gpt-5.6-sol")!.input, 5); // no date → current
+  assert.equal(getPricing("claude-sonnet-5-5", "2026-10-06")!.cacheRead, 0.2);
+  assert.equal(getPricing("claude-sonnet-5-5", "2026-10-07")!.cacheRead, 0.1);
 });
 
 test("period lookup: Haiku 3.5 launch price vs cut, and nothing after retirement", () => {

@@ -16,9 +16,11 @@ const PRICE_FIELDS = ["input", "output", "cacheWrite", "cacheWrite1h", "cacheRea
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
+const MODEL_HEADER = /^\|\s*Model\s*\|/i;
+
 function tableRows(section) {
   const lines = section.split("\n");
-  const start = lines.findIndex((line) => /^\|\s*Model\s*\|/i.test(line));
+  const start = lines.findIndex((line) => MODEL_HEADER.test(line));
   if (start < 0) throw new Error("Official pricing table header was not found");
   const cells = (line) => line.trim().slice(1, -1).split("|").map((s) => s.trim());
   const header = cells(lines[start]);
@@ -40,8 +42,41 @@ function amount(cell, allowFree = false) {
   return Number(match[1]);
 }
 
+// OpenAI column -> price field; null = known but unused. Codex logs don't say
+// which cache-write lifetime was requested, so writes use the 30-minute default.
+const OPENAI_COLUMNS = {
+  "Short context input": "input",
+  "Short context output": "output",
+  "Short context cached input": "cacheRead",
+  "Short context 30m write": "cacheWrite",
+  "Short context 12h write": null,
+  // Models without context tiers have a table of their own.
+  "Input": "input",
+  "Output": "output",
+  "Cached input": "cacheRead",
+};
+
+function openaiColumns(header) {
+  const columns = {};
+  header.forEach((name, i) => {
+    if (i === 0 || name.startsWith("Long context ")) return;
+    const field = OPENAI_COLUMNS[name];
+    if (field === undefined || field in columns) throw new Error(`OpenAI standard columns changed: ${name}`);
+    if (field) columns[field] = i;
+  });
+  for (const field of ["input", "output", "cacheRead"]) {
+    if (!(field in columns)) throw new Error(`OpenAI standard columns changed: no ${field}`);
+  }
+  return columns;
+}
+
 export function parseOfficialPrices(vendor, markdown) {
   const prices = new Map();
+  // Two rows for one model mean a price tier this parser doesn't know about.
+  const add = (name, price) => {
+    if (prices.has(name)) throw new Error(`${vendor}: ${name} is listed more than once`);
+    prices.set(name, price);
+  };
   if (vendor === "anthropic") {
     const section = markdown.split("## Model pricing\n")[1]?.split(/^## /m)[0];
     if (!section) throw new Error("Claude model pricing section changed");
@@ -51,32 +86,34 @@ export function parseOfficialPrices(vendor, markdown) {
     }
     for (const row of rows) {
       const match = /^Claude (Fable|Mythos|Opus|Sonnet|Haiku) (\d+(?:\.\d+)*)(?:\s|$)/.exec(row[0]);
-      if (!match) continue;
+      // Longer prompts can cost more (Haiku 5.5). Daily totals don't keep prompt
+      // lengths, so use the short-prompt price, as with OpenAI's context tiers.
+      if (!match || /\(for prompts over [\d,]+ tokens\)/.test(row[0])) continue;
       const name = match[2].startsWith("3.")
         ? `claude-${match[2].replaceAll(".", "-")}-${match[1].toLowerCase()}`
         : `claude-${match[1].toLowerCase()}-${match[2].replaceAll(".", "-")}`;
-      prices.set(name, {
+      add(name, {
         input: amount(row[1]), cacheWrite: amount(row[2]), cacheWrite1h: amount(row[3]),
         cacheRead: amount(row[4]), output: amount(row[5]), source: SOURCES.anthropic,
       });
     }
   } else if (vendor === "openai") {
     // Limit extraction to Standard. Later tables repeat IDs at Batch/Flex/Fast rates.
-    const section = markdown.split("### Standard pricing data\n")[1]?.split("### Batch pricing data")[0];
+    const section = markdown.split("### Standard pricing data\n")[1]?.split(/^### /m)[0];
     if (!section) throw new Error("OpenAI standard pricing section changed");
-    const { header, rows } = tableRows(section);
-    if (header.slice(0, 5).join("|") !== "Model|Short context input|Short context cached input|Short context cache writes|Short context output") {
-      throw new Error("OpenAI standard short-context columns changed");
-    }
-    for (const row of rows) {
-      const name = /^(gpt-[a-z0-9.-]+|o\d[a-z0-9.-]*)(?:\s|$)/.exec(row[0])?.[1];
-      // Models without a published cached-input rate cannot price cached tokens.
-      if (!name || /^[-—]$/.test(row[2])) continue;
-      const cacheWrite = amount(row[3], true);
-      prices.set(name, {
-        input: amount(row[1]), cacheRead: amount(row[2]), cacheWrite, cacheWrite1h: cacheWrite,
-        output: amount(row[4]), source: SOURCES.openai,
-      });
+    for (const table of section.split(/^(?=\|\s*Model\s*\|)/im).filter((part) => MODEL_HEADER.test(part))) {
+      const { header, rows } = tableRows(table);
+      const column = openaiColumns(header);
+      for (const row of rows) {
+        const name = /^(gpt-[a-z0-9.-]+|o\d[a-z0-9.-]*)(?:\s|$)/.exec(row[0])?.[1];
+        // Models without a published cached-input rate cannot price cached tokens.
+        if (!name || /^[-—]$/.test(row[column.cacheRead])) continue;
+        const cacheWrite = column.cacheWrite ? amount(row[column.cacheWrite], true) : 0;
+        add(name, {
+          input: amount(row[column.input]), cacheRead: amount(row[column.cacheRead]), cacheWrite, cacheWrite1h: cacheWrite,
+          output: amount(row[column.output]), source: SOURCES.openai,
+        });
+      }
     }
   } else {
     throw new Error(`Unknown pricing vendor: ${vendor}`);
@@ -112,7 +149,9 @@ export function reconcilePrices(state, prices, observedModels, date) {
     } else if (known && official && PRICE_FIELDS.some((key) => known[key] !== official[key])) {
       // A current table alone does not establish when a change took effect.
       // Keep all history unchanged and record the candidate for maintenance.
-      next.priceChanges.push({ model, observedOn: date, current: known, candidate: official });
+      const seen = state.priceChanges?.find((change) => change.model === model &&
+        PRICE_FIELDS.every((key) => change.candidate[key] === official[key]));
+      next.priceChanges.push({ model, observedOn: seen?.observedOn ?? date, current: known, candidate: official });
     }
   }
   next.observedModels = [...observedModels].sort();

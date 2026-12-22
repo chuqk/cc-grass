@@ -5,35 +5,68 @@ import { getPricing } from "../src/pricing.js";
 import { renderHtml } from "../src/html.js";
 import { runInNewContext } from "node:vm";
 
+const tiers = "Short context input | Short context output | Short context cached input | Short context 30m write | Short context 12h write | Long context input";
 const openai = `### Standard pricing data
-| Model | Short context input | Short context cached input | Short context cache writes | Short context output | Long context input |
-| --- | --- | --- | --- | --- | --- |
-| gpt-future | $2.00 | $0.10 | $2.50 | $10.00 | $4.00 |
-| gpt-5.5 (<272K context length) | $5.00 | $0.50 | - | $30.00 | $10.00 |
-### Batch pricing data
-| Model | Short context input | Short context cached input | Short context cache writes | Short context output | Long context input |
-| --- | --- | --- | --- | --- | --- |
-| gpt-future | $1.00 | $0.05 | $1.25 | $5.00 | $2.00 |
+
+| Model | ${tiers} |
+| --- | --- | --- | --- | --- | --- | --- |
+| gpt-future | $2.00 | $10.00 | $0.10 | $2.50 | $5.00 | $4.00 |
+| gpt-5.5 (<272K context length) | $5.00 | $30.00 | $0.50 | - | - | $10.00 |
+| gpt-5.5-pro (<272K context length) | $30.00 | $180.00 | - | - | - | $60.00 |
+
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| gpt-future-mini | $0.75 | $4.50 | $0.075 |
+
+### Fast pricing data
+
+| Model | ${tiers} |
+| --- | --- | --- | --- | --- | --- | --- |
+| gpt-future | $4.00 | $20.00 | $0.20 | $5.00 | $10.00 | $8.00 |
+| gpt-fast-only | $4.00 | $20.00 | $0.20 | $5.00 | $10.00 | $8.00 |
 `;
 const anthropic = `## Model pricing
 | Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
 | --- | --- | --- | --- | --- | --- |
 | Claude Opus 9.1 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok<sup>2</sup> | $20 / MTok |
+| Claude Haiku 9.1 (for prompts up to 100,000 tokens) | $0.10 / MTok | $0.125 / MTok | $0.20 / MTok | $0.01 / MTok | $0.50 / MTok |
+| Claude Haiku 9.1 (for prompts over 100,000 tokens) | $0.50 / MTok | $0.625 / MTok | $1 / MTok | $0.05 / MTok | $2.50 / MTok |
 | Claude Haiku 3.5 ([retired](https://platform.claude.com/)) | $0.80 / MTok | $1 / MTok | $1.60 / MTok | $0.08 / MTok | $4 / MTok |
 ## Batch pricing
 `;
 
 test("official parsers select Standard/short-context prices and explicit cache rates", () => {
   const g = parseOfficialPrices("openai", openai);
-  assert.equal(g.get("gpt-future").input, 2);
-  assert.equal(g.get("gpt-future").cacheRead, 0.1);
+  const { source, ...future } = g.get("gpt-future");
+  assert.deepEqual(future, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 2.5 });
   assert.equal(g.get("gpt-5.5").cacheWrite, 0);
+  assert.equal(g.get("gpt-future-mini").output, 4.5); // table without context tiers
+  assert.deepEqual([...g.keys()], ["gpt-future", "gpt-5.5", "gpt-future-mini"]); // no Fast, no unpriced cache
   const a = parseOfficialPrices("anthropic", anthropic);
   assert.equal(a.get("claude-opus-9-1").cacheWrite1h, 8);
   assert.equal(a.get("claude-opus-9-1").cacheRead, 0.2);
   assert.equal(a.get("claude-3-5-haiku").input, 0.8);
+  assert.equal(a.get("claude-haiku-9-1").input, 0.1); // the short-prompt row, whatever the order
   assert.throws(() => parseOfficialPrices("openai", openai.replace("Short context input", "Long context input")), /columns changed/);
   assert.throws(() => parseOfficialPrices("anthropic", anthropic.replace("$4 / MTok", "€4 / MTok")), /Unrecognized USD/);
+});
+
+test("official parsers stop on columns or rows they don't understand instead of guessing", () => {
+  const swapped = openai.replace(tiers, tiers.replace("input | Short context output", "output | Short context input"));
+  assert.equal(parseOfficialPrices("openai", swapped).get("gpt-future").output, 2); // matched by name, not position
+  assert.throws(() => parseOfficialPrices("openai", openai.replace("Short context 12h write", "Short context 7d write")), /columns changed: Short context 7d write/);
+  assert.throws(() => parseOfficialPrices("openai", openai.replace("gpt-future-mini", "gpt-future")), /gpt-future is listed more than once/);
+  assert.throws(() => parseOfficialPrices("anthropic", anthropic.replace("for prompts over", "for batches over")), /claude-haiku-9-1 is listed more than once/);
+});
+
+test("a pending price change keeps the day it was first seen", () => {
+  const prices = parseOfficialPrices("openai", openai);
+  const at = (input: number) => new Map([["gpt-5.6-sol", { ...prices.get("gpt-future"), input }]]);
+  const first = reconcilePrices({ version: 1, models: {} }, at(1), ["gpt-5.6-sol"], "2026-10-02");
+  const same = reconcilePrices(first.state, at(1), ["gpt-5.6-sol"], "2026-10-09");
+  assert.equal(same.state.priceChanges[0].observedOn, "2026-10-02");
+  const moved = reconcilePrices(same.state, at(3), ["gpt-5.6-sol"], "2026-10-16");
+  assert.equal(moved.state.priceChanges[0].observedOn, "2026-10-16");
 });
 
 test("new models register automatically; changed existing prices never rewrite history", () => {
